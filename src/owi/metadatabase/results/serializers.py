@@ -32,6 +32,12 @@ def _optional_int(value: Any) -> int | None:
     return int(value)
 
 
+def _optional_float(value: Any) -> float | None:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    return float(value)
+
+
 def _optional_mapping(value: Any) -> dict[str, Any]:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return {}
@@ -96,12 +102,12 @@ class DjangoResultSerializer:
             ResultVector(
                 name=str(mapping["name_col1"]),
                 unit=str(mapping["units_col1"]),
-                values=[float(value) for value in mapping["value_col1"]],
+                values=[_optional_float(value) for value in mapping["value_col1"]],
             ),
             ResultVector(
                 name=str(mapping["name_col2"]),
                 unit=str(mapping["units_col2"]),
-                values=[float(value) for value in mapping["value_col2"]],
+                values=[_optional_float(value) for value in mapping["value_col2"]],
             ),
         ]
         value_col3 = mapping.get("value_col3")
@@ -110,7 +116,7 @@ class DjangoResultSerializer:
                 ResultVector(
                     name=str(mapping["name_col3"]),
                     unit=str(mapping["units_col3"]),
-                    values=[float(value) for value in value_col3],
+                    values=[_optional_float(value) for value in value_col3],
                 )
             )
         data_additional = _optional_mapping(mapping.get("additional_data") or mapping.get("data_additional"))

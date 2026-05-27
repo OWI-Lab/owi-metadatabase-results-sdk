@@ -13,6 +13,7 @@ from owi.metadatabase.results.models import (
 from owi.metadatabase.results.serializers import (
     DjangoAnalysisSerializer,
     DjangoResultSerializer,
+    _optional_float,
     _optional_int,
     _optional_mapping,
     _optional_str,
@@ -45,6 +46,20 @@ class TestOptionalInt:
 
     def test_int_passthrough(self) -> None:
         assert _optional_int(7) == 7
+
+
+class TestOptionalFloat:
+    def test_none_returns_none(self) -> None:
+        assert _optional_float(None) is None
+
+    def test_nan_returns_none(self) -> None:
+        assert _optional_float(float("nan")) is None
+
+    def test_float_passthrough(self) -> None:
+        assert _optional_float(3.5) == 3.5
+
+    def test_string_coerced(self) -> None:
+        assert _optional_float("3.5") == 3.5
 
 
 class TestOptionalMapping:
@@ -134,6 +149,22 @@ class TestDjangoResultSerializer:
         assert payload["name_col2"] == "y"
         assert "value_col3" not in payload  # exclude_none=True drops missing vectors
 
+    def test_to_payload_preserves_none_values(self) -> None:
+        series = ResultSeries(
+            analysis_name="Test",
+            analysis_kind=AnalysisKind.HISTOGRAM,
+            result_scope=ResultScope.SITE,
+            short_description="test",
+            site_id=1,
+            vectors=[
+                ResultVector(name="x", unit="m/s", values=[1.0, 2.0]),
+                ResultVector(name="y", unit="count", values=[None, 20.0]),
+            ],
+        )
+        serializer = DjangoResultSerializer()
+        payload = serializer.to_payload(series, analysis_id=5)
+        assert payload["value_col2"] == [None, 20.0]
+
     def test_to_payload_three_vectors(self) -> None:
         series = ResultSeries(
             analysis_name="Test",
@@ -173,6 +204,25 @@ class TestDjangoResultSerializer:
         assert result.related_object is not None
         assert result.related_object.type == "turbine"
         assert result.related_object.id == 42
+
+    def test_from_mapping_preserves_none_values(self) -> None:
+        serializer = DjangoResultSerializer()
+        result = serializer.from_mapping(
+            {
+                "analysis": 1,
+                "site": 1,
+                "location": None,
+                "name_col1": "x",
+                "units_col1": "m/s",
+                "value_col1": [1.0, 2.0],
+                "name_col2": "y",
+                "units_col2": "count",
+                "value_col2": [None, 20.0],
+                "short_description": "test",
+                "data_additional": {"analysis_kind": "histogram", "result_scope": "site"},
+            }
+        )
+        assert result.vectors[1].values == [None, 20.0]
 
     def test_from_mapping_no_related_object(self) -> None:
         serializer = DjangoResultSerializer()

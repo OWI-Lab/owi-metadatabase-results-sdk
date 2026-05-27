@@ -62,11 +62,11 @@ class ResultVector(BaseModel):
 
     name: str
     unit: str
-    values: list[float]
+    values: list[float | None]
 
     @field_validator("values")
     @classmethod
-    def validate_values(cls, values: list[float]) -> list[float]:
+    def validate_values(cls, values: list[float | None]) -> list[float | None]:
         """Require non-empty numeric vectors."""
         if not values:
             raise ValueError("Result vectors must contain at least one value.")
@@ -169,9 +169,9 @@ class ResultRecordPayload(BaseModel):
     units_col1: str
     units_col2: str
     units_col3: str | None = None
-    value_col1: list[float]
-    value_col2: list[float]
-    value_col3: list[float] | None = None
+    value_col1: list[float | None]
+    value_col2: list[float | None]
+    value_col3: list[float | None] | None = None
     short_description: str
     description: str | None = None
     additional_data: dict[str, Any] = Field(default_factory=dict)

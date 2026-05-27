@@ -49,6 +49,10 @@ class TestResultVector:
         assert vector.name == "x"
         assert len(vector.values) == 2
 
+    def test_none_values_are_allowed(self) -> None:
+        vector = ResultVector(name="x", unit="m/s", values=[1.0, None, 2.0])
+        assert vector.values == [1.0, None, 2.0]
+
     def test_extra_fields_forbidden(self) -> None:
         with pytest.raises(ValidationError):
             ResultVector.model_validate({"name": "x", "unit": "m/s", "values": [1.0], "extra": "nope"})
@@ -153,6 +157,21 @@ class TestResultSeries:
         assert payload["name_col3"] is None
         assert payload["value_col3"] is None
 
+    def test_to_record_payload_preserves_none_values(self) -> None:
+        series = ResultSeries(
+            analysis_name="Test",
+            analysis_kind=AnalysisKind.HISTOGRAM,
+            result_scope=ResultScope.SITE,
+            short_description="test",
+            site_id=1,
+            vectors=[
+                ResultVector(name="x", unit="m/s", values=[1.0, 2.0]),
+                ResultVector(name="y", unit="count", values=[None, 2.0]),
+            ],
+        )
+        payload = series.to_record_payload(analysis_id=10)
+        assert payload["value_col2"] == [None, 2.0]
+
     def test_to_record_payload_three_vectors(self) -> None:
         series = ResultSeries(
             analysis_name="Test",
@@ -209,6 +228,19 @@ class TestAnalysisDefinition:
 
 
 class TestResultRecordPayload:
+    def test_none_values_are_allowed(self) -> None:
+        payload = ResultRecordPayload(
+            analysis=1,
+            name_col1="x",
+            units_col1="u",
+            value_col1=[1.0, 2.0],
+            name_col2="y",
+            units_col2="u",
+            value_col2=[None, 2.0],
+            short_description="test",
+        )
+        assert payload.value_col2 == [None, 2.0]
+
     def test_misaligned_vectors_rejected(self) -> None:
         with pytest.raises(ValidationError, match="identical lengths"):
             ResultRecordPayload(
