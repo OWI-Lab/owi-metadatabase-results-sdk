@@ -54,6 +54,35 @@ api = ResultsAPI(token="your-api-token")
 print(api.ping())
 ```
 
+## Bolt CSV Import
+
+Bolt measurement files are imported as one Results analysis with one result series per bolt and metric column. The importer only accepts CSV/text files; Excel files should be converted before calling the SDK.
+
+```python
+from owi.metadatabase.results import ResultsAPI
+from owi.metadatabase.results.importers import prepare_bolt_csv_import
+
+api = ResultsAPI(token="your-api-token")
+
+dry_run = prepare_bolt_csv_import(
+    api,
+    "loadview_ WTG-GA1 AFTER TENSIONING_Q1_1972.csv",
+    project="Norther",
+    model_definition=None,  # defaults to as-inspected, then as-designed, then first model definition
+    location=None,  # inferred from the Project row when possible
+    location_mapping={"WTG-GA1": "WTG-GA1"},
+)
+
+summary = dry_run.summary()
+print(summary["analysis"]["name"])
+print(summary["result_count"], summary["unresolved_bolt_count"])
+
+# Writes only after the dry run has been inspected.
+dry_run.upload()
+```
+
+Use `prepare_bolt_csv_import_payloads` when project, model definition, location, and bolt identifiers are already resolved locally and no REST lookup is needed.
+
 ## Architecture At A Glance
 
 The diagram below shows how the package is structured, which parts are core, and how data moves from domain payloads to backend persistence and plots. Colour legend: <span style="color:#2c7a4b">**green**</span> = core orchestration, <span style="color:#3559b7">**blue**</span> = domain models and analyses, <span style="color:#b7791f">**amber**</span> = infrastructure / HTTP, <span style="color:#d97706">**yellow**</span> = protocol contracts, <span style="color:#6b7280">**grey**</span> = external packages.
