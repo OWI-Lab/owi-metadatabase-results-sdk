@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import csv
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timezone, tzinfo
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode, urljoin
+
+import pandas as pd
+
+from ..io import ResultsAPI
 
 DEFAULT_BOLT_METRIC_COLUMNS = (
     "Load/kN",
@@ -23,6 +28,10 @@ REQUIRED_COLUMNS = ("Bolt Number", "JointID", "Ref Timestamp")
 APPLICATION_COLUMN = "Application"
 SOURCE_TYPE = "csv"
 PARSER_VERSION = "1"
+PROJECTS_ENDPOINT = "/locations/projectsites/"
+LOCATIONS_ENDPOINT = "/locations/assetlocations/"
+MODEL_DEFINITIONS_ENDPOINT = "/geometry/userroutes/modeldefinitions/"
+INTELLIFASTS_ENDPOINT = "/bolts/userroutes/intellifasts/"
 
 
 class BoltCsvImportError(ValueError):
@@ -130,6 +139,7 @@ class BoltCsvImportDryRun:
     skipped_metric_series: int
     parsed_project_text: str | None
     parsed_file_date: datetime
+    api: ResultsAPI | None = field(default=None, repr=False, compare=False)
 
     @property
     def result_count(self) -> int:
@@ -151,6 +161,29 @@ class BoltCsvImportDryRun:
             "unresolved_bolt_count": len(self.unresolved_bolts),
             "skipped_row_count": len(self.skipped_rows),
             "skipped_metric_series": self.skipped_metric_series,
+        }
+
+    def upload(self, api: ResultsAPI | None = None, *, allow_unresolved: bool = False) -> dict[str, Any]:
+        """Create or reuse the analysis and create/update the prepared results."""
+        upload_api = api or self.api
+        if upload_api is None:
+            raise BoltCsvImportError("An API client is required to upload a dry run.")
+        if self.unresolved_bolts and not allow_unresolved:
+            raise BoltCsvImportError(
+                f"{len(self.unresolved_bolts)} bolt row(s) are unresolved. "
+                "Resolve them or call upload(allow_unresolved=True)."
+            )
+
+        analysis = _get_or_create_analysis(upload_api, self)
+        analysis_id = analysis["id"]
+        result_payloads = [{**payload, "analysis": analysis_id} for payload in self.result_payloads]
+        result = upload_api.create_or_update_results_bulk(result_payloads)
+        return {
+            "analysis": analysis,
+            "analysis_id": analysis_id,
+            "result_count": len(result_payloads),
+            "results": result,
+            "unresolved_bolt_count": len(self.unresolved_bolts),
         }
 
 
@@ -258,6 +291,224 @@ def prepare_bolt_csv_import_payloads(
         metric_columns=metric_columns,
         import_timezone=import_timezone,
     )
+    return _prepare_bolt_csv_import_payloads_from_parsed(
+        parsed_file,
+        project=project,
+        model_definition=model_definition,
+        location=location,
+        bolts_by_key=bolts_by_key,
+        import_timezone=import_timezone,
+        analysis_overrides=analysis_overrides,
+        analysis_additional_data=analysis_additional_data,
+        result_overrides=result_overrides,
+        result_additional_data=result_additional_data,
+    )
+
+
+def prepare_bolt_csv_import(
+    api: ResultsAPI,
+    path: str | Path,
+    *,
+    project: str | int | ResolvedProject,
+    model_definition: str | int | ResolvedModelDefinition | None = None,
+    location: str | int | ResolvedLocation | None = None,
+    location_mapping: Mapping[str, str] | None = None,
+    delimiter: str = ";",
+    metric_columns: Sequence[str] = DEFAULT_BOLT_METRIC_COLUMNS,
+    import_timezone: tzinfo = timezone.utc,
+    analysis_overrides: Mapping[str, Any] | None = None,
+    analysis_additional_data: Mapping[str, Any] | None = None,
+    result_overrides: Mapping[str, Any] | None = None,
+    result_additional_data: Mapping[str, Any] | None = None,
+) -> BoltCsvImportDryRun:
+    """Resolve metadata through the REST API and prepare a dry-run import."""
+    parsed_file = parse_bolt_measurement_csv(
+        path,
+        delimiter=delimiter,
+        metric_columns=metric_columns,
+        import_timezone=import_timezone,
+    )
+    resolver = BoltCsvImportResolver(api)
+    resolved_project = resolver.resolve_project(project)
+    resolved_location = resolver.resolve_location(
+        resolved_project,
+        location=location,
+        parsed_project_text=parsed_file.project_text,
+        location_mapping=location_mapping,
+    )
+    resolved_model_definition = resolver.resolve_model_definition(resolved_project, model_definition)
+    bolts_by_key = resolver.resolve_bolts(parsed_file.rows, resolved_project, resolved_location)
+    return _prepare_bolt_csv_import_payloads_from_parsed(
+        parsed_file,
+        project=resolved_project,
+        model_definition=resolved_model_definition,
+        location=resolved_location,
+        bolts_by_key=bolts_by_key,
+        import_timezone=import_timezone,
+        analysis_overrides=analysis_overrides,
+        analysis_additional_data=analysis_additional_data,
+        result_overrides=result_overrides,
+        result_additional_data=result_additional_data,
+        api=api,
+    )
+
+
+class BoltCsvImportResolver:
+    """Resolve bolt import references through the public REST API."""
+
+    def __init__(self, api: ResultsAPI) -> None:
+        self.api = api
+
+    def resolve_project(self, project: str | int | ResolvedProject) -> ResolvedProject:
+        """Resolve a project title or id."""
+        if isinstance(project, ResolvedProject):
+            return project
+
+        records = self._project_records(project)
+        record = _single_record(records, f"project {project!r}")
+        return ResolvedProject(id=_required_int(record, "id"), title=_required_text(record, "title"))
+
+    def resolve_location(
+        self,
+        project: ResolvedProject,
+        *,
+        location: str | int | ResolvedLocation | None,
+        parsed_project_text: str | None,
+        location_mapping: Mapping[str, str] | None = None,
+    ) -> ResolvedLocation:
+        """Resolve an explicit or file-derived asset location."""
+        if isinstance(location, ResolvedLocation):
+            return location
+
+        candidates: list[str | int]
+        if location is None:
+            candidates = _location_candidates(parsed_project_text, location_mapping)
+        else:
+            mapped = _apply_location_mapping(str(location), location_mapping) if isinstance(location, str) else None
+            candidates = [mapped, location] if mapped and mapped != location else [location]
+
+        errors = []
+        for candidate in candidates:
+            records = self._location_records(project, candidate)
+            if len(records) == 1:
+                record = records[0]
+                return ResolvedLocation(
+                    id=_required_int(record, "location", "id"),
+                    title=_required_text(record, "title"),
+                )
+            if len(records) > 1:
+                raise BoltCsvImportError(f"Multiple locations matched {candidate!r} in project {project.title!r}.")
+            errors.append(str(candidate))
+        attempted = ", ".join(errors) if errors else "no candidates"
+        raise BoltCsvImportError(f"Could not resolve a location for project {project.title!r}; tried {attempted}.")
+
+    def resolve_model_definition(
+        self,
+        project: ResolvedProject,
+        model_definition: str | int | ResolvedModelDefinition | None,
+    ) -> ResolvedModelDefinition:
+        """Resolve the requested model definition or apply the default preference."""
+        if isinstance(model_definition, ResolvedModelDefinition):
+            return model_definition
+
+        records = _get_api_records(
+            self.api,
+            MODEL_DEFINITIONS_ENDPOINT,
+            {"site": project.title},
+        )
+        if not records:
+            raise BoltCsvImportError(f"No model definitions were found for project {project.title!r}.")
+
+        if model_definition is None:
+            record = _preferred_model_definition(records)
+        elif isinstance(model_definition, int):
+            record = _matching_record(records, lambda item: _optional_int(item, "id") == model_definition)
+        else:
+            record = _matching_record(
+                records,
+                lambda item: _optional_text_field(item, "title", "model_definition").casefold()
+                == model_definition.casefold(),
+            )
+        if record is None:
+            raise BoltCsvImportError(
+                f"Model definition {model_definition!r} was not found for project {project.title!r}."
+            )
+        title = _required_text(record, "title", "model_definition")
+        return ResolvedModelDefinition(id=_required_int(record, "id"), model_definition=title, title=title)
+
+    def resolve_bolts(
+        self,
+        rows: Sequence[ParsedBoltMeasurementRow],
+        project: ResolvedProject,
+        location: ResolvedLocation,
+    ) -> dict[tuple[int, int], ResolvedBolt]:
+        """Resolve unique bolt keys one request at a time."""
+        bolts_by_key: dict[tuple[int, int], ResolvedBolt] = {}
+        for joint_id, bolt_number in sorted({(row.joint_id, row.bolt_number) for row in rows}):
+            records = _get_api_records(
+                self.api,
+                INTELLIFASTS_ENDPOINT,
+                {
+                    "project": project.title,
+                    "location": location.title,
+                    "joint_id": joint_id,
+                    "bolt_number": bolt_number,
+                },
+            )
+            if not records:
+                continue
+            if len(records) > 1:
+                raise BoltCsvImportError(
+                    f"Multiple IntelliFast bolts matched joint_id={joint_id}, bolt_number={bolt_number}."
+                )
+            record = records[0]
+            bolts_by_key[(joint_id, bolt_number)] = ResolvedBolt(
+                id=_required_int(record, "id"),
+                joint_id=_required_int(record, "joint_id"),
+                bolt_number=_required_int(record, "bolt_id", "bolt_number"),
+            )
+        return bolts_by_key
+
+    def _project_records(self, project: str | int) -> list[Mapping[str, Any]]:
+        if isinstance(project, int):
+            return _get_api_records(self.api, PROJECTS_ENDPOINT, {"id": project})
+        records = _get_api_records(self.api, PROJECTS_ENDPOINT, {"projectsite": project})
+        if not records:
+            records = _get_api_records(self.api, PROJECTS_ENDPOINT, {"title__iexact": project})
+        return records
+
+    def _location_records(self, project: ResolvedProject, location: str | int) -> list[Mapping[str, Any]]:
+        if isinstance(location, int):
+            return _get_api_records(self.api, LOCATIONS_ENDPOINT, {"projectsite": project.title, "id": location})
+        records = _get_api_records(
+            self.api,
+            LOCATIONS_ENDPOINT,
+            {"projectsite": project.title, "assetlocation": location},
+        )
+        if not records:
+            records = _get_api_records(
+                self.api,
+                LOCATIONS_ENDPOINT,
+                {"projectsite__title__iexact": project.title, "title__iexact": location},
+            )
+        return records
+
+
+def _prepare_bolt_csv_import_payloads_from_parsed(
+    parsed_file: ParsedBoltMeasurementFile,
+    *,
+    project: ResolvedProject,
+    model_definition: ResolvedModelDefinition,
+    location: ResolvedLocation,
+    bolts_by_key: Mapping[tuple[int, int], ResolvedBolt],
+    import_timezone: tzinfo,
+    analysis_overrides: Mapping[str, Any] | None = None,
+    analysis_additional_data: Mapping[str, Any] | None = None,
+    result_overrides: Mapping[str, Any] | None = None,
+    result_additional_data: Mapping[str, Any] | None = None,
+    api: ResultsAPI | None = None,
+) -> BoltCsvImportDryRun:
+    """Prepare Results payloads from parsed CSV data and resolved metadata."""
     analysis_name = build_bolt_analysis_name(parsed_file.project_text, location.title, parsed_file.file_date)
     analysis_payload = {
         "name": analysis_name,
@@ -300,6 +551,7 @@ def prepare_bolt_csv_import_payloads(
         skipped_metric_series=skipped_metric_series,
         parsed_project_text=parsed_file.project_text,
         parsed_file_date=parsed_file.file_date,
+        api=api,
     )
 
 
@@ -313,6 +565,159 @@ def build_bolt_analysis_name(project_text: str | None, location_title: str, file
     date_token = file_date.strftime("%Y%m%d%H%M%S")
     max_descriptor_length = 50 - len("Bolts__") - len(date_token)
     return f"Bolts_{descriptor[:max_descriptor_length]}_{date_token}"
+
+
+def _get_or_create_analysis(api: ResultsAPI, dry_run: BoltCsvImportDryRun) -> dict[str, Any]:
+    existing = api.list_analyses(
+        name=dry_run.analysis_payload["name"],
+        model_definition__id=dry_run.model_definition.id,
+        location__id=dry_run.location.id,
+    )
+    frame = existing["data"]
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        created = api.create_analysis(dry_run.analysis_payload)
+        if created.get("id") is None:
+            raise BoltCsvImportError("The analysis was created but no analysis id was returned.")
+        return {
+            "id": int(created["id"]),
+            "created": True,
+            "data": created.get("data"),
+            "response": created.get("response"),
+        }
+    if len(frame) > 1:
+        raise BoltCsvImportError(
+            "Multiple analyses already exist for this bolt import identity. "
+            "Please resolve duplicates before uploading."
+        )
+    analysis_id = int(frame["id"].iloc[0])
+    return {"id": analysis_id, "created": False, "data": frame, "response": existing.get("response")}
+
+
+def _get_api_records(api: ResultsAPI, endpoint: str, params: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    records: list[Mapping[str, Any]] = []
+    next_url: str | None = _api_url(api, endpoint, params)
+    while next_url:
+        response = api._authenticated_request("get", next_url, None)
+        payload = response.json()
+        page_records, next_url = _page_records(api, payload)
+        records.extend(page_records)
+    return records
+
+
+def _api_url(api: ResultsAPI, endpoint: str, params: Mapping[str, Any]) -> str:
+    root = api.base_api_root.rstrip("/")
+    path = "/" + endpoint.strip("/")
+    query_params = {key: value for key, value in params.items() if value not in (None, "")}
+    query = urlencode(query_params, doseq=True)
+    if query:
+        return f"{root}{path}/?{query}"
+    return f"{root}{path}/"
+
+
+def _page_records(api: ResultsAPI, payload: Any) -> tuple[list[Mapping[str, Any]], str | None]:
+    if isinstance(payload, list):
+        return [record for record in payload if isinstance(record, Mapping)], None
+    if isinstance(payload, dict):
+        results = payload.get("results")
+        if isinstance(results, list):
+            next_url = payload.get("next")
+            if isinstance(next_url, str) and next_url.startswith("/"):
+                next_url = urljoin(api.base_api_root.rstrip("/") + "/", next_url.lstrip("/"))
+            return [record for record in results if isinstance(record, Mapping)], next_url
+        return [payload], None
+    return [], None
+
+
+def _single_record(records: Sequence[Mapping[str, Any]], label: str) -> Mapping[str, Any]:
+    if not records:
+        raise BoltCsvImportError(f"Could not resolve {label}.")
+    if len(records) > 1:
+        raise BoltCsvImportError(f"Multiple records matched {label}.")
+    return records[0]
+
+
+def _preferred_model_definition(records: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+    for preferred_title in ("as-inspected", "as-designed"):
+        record = _matching_record(
+            records,
+            lambda item, title=preferred_title: _optional_text_field(item, "title", "model_definition").casefold()
+            == title,
+        )
+        if record is not None:
+            return record
+    return sorted(records, key=lambda item: _optional_int(item, "id") or 0)[0]
+
+
+def _matching_record(
+    records: Sequence[Mapping[str, Any]],
+    predicate: Callable[[Mapping[str, Any]], bool],
+) -> Mapping[str, Any] | None:
+    matches = [record for record in records if predicate(record)]
+    if len(matches) > 1:
+        raise BoltCsvImportError("Multiple records matched the requested metadata.")
+    return matches[0] if matches else None
+
+
+def _location_candidates(
+    parsed_project_text: str | None,
+    location_mapping: Mapping[str, str] | None,
+) -> list[str]:
+    if not parsed_project_text:
+        return []
+    project_text = parsed_project_text.strip()
+    first_token = project_text.split()[0] if project_text.split() else project_text
+    suffix_token = first_token.split("-", 1)[1] if "-" in first_token else None
+    raw_candidates = [project_text, first_token, suffix_token]
+    candidates = []
+    for candidate in raw_candidates:
+        if not candidate:
+            continue
+        mapped = _apply_location_mapping(candidate, location_mapping)
+        for value in (mapped, candidate):
+            if value and value.casefold() not in {existing.casefold() for existing in candidates}:
+                candidates.append(value)
+    return candidates
+
+
+def _apply_location_mapping(value: str, location_mapping: Mapping[str, str] | None) -> str | None:
+    if not location_mapping:
+        return None
+    mapping = {str(key).casefold(): mapped for key, mapped in location_mapping.items()}
+    return mapping.get(value.casefold())
+
+
+def _required_text(record: Mapping[str, Any], *fields: str) -> str:
+    value = _optional_text_field(record, *fields)
+    if not value:
+        raise BoltCsvImportError(f"Resolved metadata is missing required field(s): {', '.join(fields)}.")
+    return value
+
+
+def _optional_text_field(record: Mapping[str, Any], *fields: str) -> str:
+    for field_name in fields:
+        value = record.get(field_name)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
+def _required_int(record: Mapping[str, Any], *fields: str) -> int:
+    value = _optional_int(record, *fields)
+    if value is None:
+        raise BoltCsvImportError(f"Resolved metadata is missing required integer field(s): {', '.join(fields)}.")
+    return value
+
+
+def _optional_int(record: Mapping[str, Any], *fields: str) -> int | None:
+    for field_name in fields:
+        value = record.get(field_name)
+        if value in (None, ""):
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError) as exc:
+            raise BoltCsvImportError(f"Resolved field {field_name!r} is not an integer: {value!r}.") from exc
+    return None
 
 
 def _read_csv_rows(path: Path, *, delimiter: str) -> list[list[str]]:
