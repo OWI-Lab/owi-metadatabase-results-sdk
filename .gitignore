@@ -45,3 +45,5 @@ site/  # Documentation build output
 data/
 **/data/
 !**/data/.gitkeep
+
+.ipynb_checkpoints/
