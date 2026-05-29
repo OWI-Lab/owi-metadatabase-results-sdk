@@ -12,7 +12,17 @@ from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
-from ..analyses.bolts import DEFAULT_BOLT_METRIC_COLUMNS, BoltMeasurementsInput
+from ..analyses.bolts import BoltMeasurementsInput
+
+DEFAULT_INTELLIFAST_BOLT_METRIC_COLUMNS = (
+    "Load/kN",
+    "PhaseShift",
+    "RefTOF/ns",
+    "ActTOF/ns",
+    "Act CableTOF/ns",
+    "Act Temp/degC",
+    "Torque/Nm",
+)
 
 
 @dataclass(frozen=True)
@@ -27,7 +37,7 @@ class BoltCsvProcessingOptions:
     """
 
     delimiter: str = ";"
-    metric_columns: tuple[str, ...] = DEFAULT_BOLT_METRIC_COLUMNS
+    metric_columns: tuple[str, ...] = DEFAULT_INTELLIFAST_BOLT_METRIC_COLUMNS
     source_timezone: tzinfo = timezone.utc
 
 
@@ -64,6 +74,7 @@ def load_bolt_measurements_from_csv(
 
 __all__ = [
     "BoltCsvProcessingOptions",
+    "DEFAULT_INTELLIFAST_BOLT_METRIC_COLUMNS",
     "ParsedBoltMeasurementFile",
     "load_bolt_measurements_from_csv",
 ]

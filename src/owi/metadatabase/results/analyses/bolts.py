@@ -21,15 +21,6 @@ from ..registry import register_analysis
 from .base import BaseAnalysis
 
 BOLT_MEASUREMENTS_ANALYSIS_NAME = "BoltMeasurements"
-DEFAULT_BOLT_METRIC_COLUMNS = (
-    "Load/kN",
-    "PhaseShift",
-    "RefTOF/ns",
-    "ActTOF/ns",
-    "Act CableTOF/ns",
-    "Act Temp/degC",
-    "Torque/Nm",
-)
 
 
 class BoltMeasurementRow(BaseModel):
@@ -120,7 +111,6 @@ class BoltMeasurements(BaseAnalysis):
 
 __all__ = [
     "BOLT_MEASUREMENTS_ANALYSIS_NAME",
-    "DEFAULT_BOLT_METRIC_COLUMNS",
     "BoltMeasurementRow",
     "BoltMeasurements",
     "BoltMeasurementsInput",
