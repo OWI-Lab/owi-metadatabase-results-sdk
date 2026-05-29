@@ -1,7 +1,7 @@
 # Process External Files
 
 This page describes the intended SDK architecture for processing external raw
-data files into Results analyses.  
+data files into Results analyses.
 
 ## Intended Boundaries
 
@@ -13,10 +13,11 @@ External file workflows are split across three layers.
 | Processing | `owi.metadatabase.results.processing.<domain>` | Reads source files such as CSV/XLSX/JSON/... and returns normalized analysis inputs. |
 | Service | `owi.metadatabase.results.services.<domain>` | Resolves backend references, builds dry-run state, and uploads after review. |
 
-Generic dry-run and metadata contracts live in
-`owi.metadatabase.results.services.processing_workflow`. Domain-specific
-services should import those contracts instead of putting all logic in one
-shared workflow module.
+Generic dry-run contracts live in `owi.metadatabase.results.services.workflows`.
+Reusable metadata resolver capabilities live in
+`owi.metadatabase.results.services.metadata`. Domain-specific services should
+compose only the capabilities they need instead of inheriting one broad
+metadata resolver.
 
 This keeps:
 
@@ -45,7 +46,7 @@ dry_run.upload()
 ```
 
 The concrete function name depends on the domain. For bolt measurements, the
- function is:
+function is:
 
 ```python
 from owi.metadatabase.results.services import prepare_bolt_measurement_upload

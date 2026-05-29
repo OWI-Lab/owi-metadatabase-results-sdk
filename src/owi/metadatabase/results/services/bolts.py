@@ -8,13 +8,15 @@ from pathlib import Path
 from ..analyses.bolts import BoltMeasurementsInput
 from ..io import ResultsAPI
 from ..processing.bolts import BoltCsvProcessingOptions, ParsedBoltMeasurementFile
-from .processing_workflow import (
-    MetadataResolver,
-    ProcessingDryRun,
+from .metadata import (
+    LocationResolver,
+    ModelDefinitionResolver,
+    ProjectResolver,
     ResolvedLocation,
     ResolvedModelDefinition,
     ResolvedProject,
 )
+from .workflows import ProcessingDryRun
 
 
 @dataclass(frozen=True)
@@ -36,7 +38,7 @@ class BoltMeasurementDryRun(ProcessingDryRun):
     location: ResolvedLocation | None = None
 
 
-class BoltMetadataResolver(MetadataResolver):
+class BoltMetadataResolver(ProjectResolver, LocationResolver, ModelDefinitionResolver):
     """Resolve bolt workflow metadata and bolt object references."""
 
     def __init__(self, api: ResultsAPI) -> None:

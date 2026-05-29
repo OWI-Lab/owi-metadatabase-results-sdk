@@ -11,30 +11,6 @@ from ..models import ResultSeries
 
 
 @dataclass(frozen=True)
-class ResolvedProject:
-    """Project metadata resolved from the REST API or caller input."""
-
-    id: int
-    title: str
-
-
-@dataclass(frozen=True)
-class ResolvedModelDefinition:
-    """Model definition metadata resolved from the REST API or caller input."""
-
-    id: int
-    title: str
-
-
-@dataclass(frozen=True)
-class ResolvedLocation:
-    """Location metadata resolved from the REST API or caller input."""
-
-    id: int
-    title: str
-
-
-@dataclass(frozen=True)
 class UnresolvedReference:
     """Reference that could not be resolved before upload."""
 
@@ -70,38 +46,7 @@ class ProcessingDryRun:
         raise NotImplementedError
 
 
-class MetadataResolver:
-    """Generic metadata resolver contract for processing workflows."""
-
-    def resolve_project(self, project: str | int | ResolvedProject) -> ResolvedProject:
-        """Resolve a project title/id into a project metadata record."""
-        raise NotImplementedError
-
-    def resolve_location(
-        self,
-        project: ResolvedProject,
-        location: str | int | ResolvedLocation | None,
-        *,
-        source_metadata: dict[str, Any] | None = None,
-        location_mapping: dict[str, str] | None = None,
-    ) -> ResolvedLocation:
-        """Resolve an explicit or source-derived location."""
-        raise NotImplementedError
-
-    def resolve_model_definition(
-        self,
-        project: ResolvedProject,
-        model_definition: str | int | ResolvedModelDefinition | None,
-    ) -> ResolvedModelDefinition:
-        """Resolve a requested model definition or apply workflow defaults."""
-        raise NotImplementedError
-
-
 __all__ = [
-    "MetadataResolver",
     "ProcessingDryRun",
-    "ResolvedLocation",
-    "ResolvedModelDefinition",
-    "ResolvedProject",
     "UnresolvedReference",
 ]

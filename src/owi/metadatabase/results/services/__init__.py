@@ -2,14 +2,27 @@
 
 from .bolts import BoltMeasurementDryRun, BoltMetadataResolver, prepare_bolt_measurement_upload
 from .core import ApiResultsRepository, ResultsService, get_results, plot_results
-from .processing_workflow import MetadataResolver, ProcessingDryRun, UnresolvedReference
+from .metadata import (
+    LocationResolver,
+    ModelDefinitionResolver,
+    ProjectResolver,
+    ResolvedLocation,
+    ResolvedModelDefinition,
+    ResolvedProject,
+)
+from .workflows import ProcessingDryRun, UnresolvedReference
 
 __all__ = [
     "ApiResultsRepository",
     "BoltMeasurementDryRun",
     "BoltMetadataResolver",
-    "MetadataResolver",
+    "LocationResolver",
+    "ModelDefinitionResolver",
     "ProcessingDryRun",
+    "ProjectResolver",
+    "ResolvedLocation",
+    "ResolvedModelDefinition",
+    "ResolvedProject",
     "ResultsService",
     "UnresolvedReference",
     "get_results",
