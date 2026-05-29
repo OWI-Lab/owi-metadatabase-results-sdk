@@ -25,10 +25,10 @@ def test_processing_dry_run_methods_are_skeletons(tmp_path: Path) -> None:
 
 
 def test_resolved_project_documents_generic_metadata_shape() -> None:
-    project = ResolvedProject(id=33, title="Norther")
+    project = ResolvedProject(id=33, title="Example Project")
 
     assert project.id == 33
-    assert project.title == "Norther"
+    assert project.title == "Example Project"
 
 
 def test_unresolved_reference_documents_generic_diagnostics_shape() -> None:
