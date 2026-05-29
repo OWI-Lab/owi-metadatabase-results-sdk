@@ -16,6 +16,7 @@ Auto-generated documentation pulled from source code docstrings:
 | [Services](api/services.md) | `ResultsService`, `ApiResultsRepository`, and helper functions. |
 | [Plotting](api/plotting.md) | Plot strategies, theme helpers, and response builders. |
 | [Serializers](api/serializers.md) | `DjangoAnalysisSerializer`, `DjangoResultSerializer`. |
+| [Processing](api/processing.md) | File processing helpers for external raw-data workflows. |
 | [Protocols](api/protocols.md) | Runtime-checkable protocols defining the SDK contract. |
 | [Utilities](api/utils.md) | Helper functions for logging and token loading. |
 

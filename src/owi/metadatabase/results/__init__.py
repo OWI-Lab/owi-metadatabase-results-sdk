@@ -2,6 +2,7 @@
 
 from .analyses import (
     BaseAnalysis,
+    BoltMeasurements,
     LifetimeDesignFrequencies,
     LifetimeDesignVerification,
     WindSpeedHistogram,
@@ -13,6 +14,7 @@ __version__ = "0.2.8"
 
 __all__ = [
     "BaseAnalysis",
+    "BoltMeasurements",
     "LifetimeDesignFrequencies",
     "LifetimeDesignVerification",
     "ResultsEndpoints",
