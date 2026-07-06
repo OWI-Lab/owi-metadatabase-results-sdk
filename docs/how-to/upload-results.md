@@ -107,3 +107,24 @@ The returned `summary` list indicates the `action` taken for each row:
     `short_description` for a given analysis, the call raises
     `InvalidParameterError` to avoid silent data corruption.
     Resolve the duplicates on the backend first, then retry.
+
+## Preview an Upload Without Writing
+
+`DryRunResultsAPI` is the planned drop-in upload recorder for workflows that
+should validate analysis and result payloads without calling the backend. It
+keeps the same mutation method names as `ResultsAPI`, stores seeded analysis
+and result rows for lookup behavior, and exposes `operations` for review after
+the upload path has run.
+
+```python
+from owi.metadatabase.results import DryRunResultsAPI
+
+api = DryRunResultsAPI(
+    analyses=[{"id": analysis_id, "name": "LifetimeDesignFrequencies"}],
+    results=[{"id": 7, "analysis": analysis_id, "short_description": "BBA01 - FA1"}],
+)
+
+# Pass `api` to the same upload workflow that normally receives `ResultsAPI`.
+# The recorded operations show which rows would be created or patched.
+operations = api.operations
+```
