@@ -11,7 +11,6 @@ Auto-generated documentation pulled from source code docstrings:
 | Module | Description |
 |--------|-------------|
 | [Results API](api/io.md) | `ResultsAPI` — the primary HTTP client. |
-| [Dry-Run Results API](api/dry-run.md) | `DryRunResultsAPI` — an upload recorder that avoids backend writes. |
 | [Models](api/models.md) | Pydantic data models: `AnalysisDefinition`, `ResultSeries`, `ResultQuery`, etc. |
 | [Analyses](api/analyses.md) | Concrete analysis implementations and the `BaseAnalysis` mixin. |
 | [Services](api/services.md) | `ResultsService`, `ApiResultsRepository`, and helper functions. |
