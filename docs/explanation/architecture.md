@@ -87,6 +87,11 @@ that all draw from the named `frequency` and `verification` sources.
 `ResultsRepositoryProtocol`, decoupling the service layer from HTTP
 transport.
 
+Dry-run upload support is an optional transport replacement for users who want
+to inspect upload operations before mutating a backend. Live uploads keep using
+`ResultsAPI` directly. See [Optional Upload Dry Runs](dry-run-upload.md) for the
+design boundary.
+
 ### Facade Pattern
 
 `ResultsService` provides a single entry point combining the repository,
